@@ -18,37 +18,101 @@ contract Token is IERC20, IMintableToken, IDividends {
   // ------------------------------------------ //
   // ----- END: DO NOT EDIT THIS SECTION ------ //  
   // ------------------------------------------ //
+  
+  // MAPPINGS
+  // maps owner => spender => amount
+  mapping(address => mapping(address => uint256)) private _allowances;
+
+  // Holders list (1-based externally, 0-based internally)
+  address[] private _holders;
+  mapping(address => uint256) private _holderIndex; // 1-based index, 0 = not in list
+
+  // Dividends
+  mapping(address => uint256) private _withdrawableDividend;
+
+  // HELPERS
+  // 1-based index of token holders in _holders array. 0 means not a holder.
+  function _addHolder(address addr) internal {
+    if (_holderIndex[addr] == 0) {
+      _holders.push(addr);
+      _holderIndex[addr] = _holders.length; // 1-based index
+    }
+  }
+
+  // Remove holder from list if balance is 0
+  function _removeHolder(address addr) internal {
+    uint256 idx = _holderIndex[addr];
+    if (idx == 0) return;
+
+    uint256 lastIdx = _holders.length;
+    if (idx != lastIdx) {
+      address last = _holders[lastIdx - 1];
+      _holders[idx - 1] = last;
+      _holderIndex[last] = idx;
+    }
+    _holders.pop();
+    _holderIndex[addr] = 0;
+  }
 
   // IERC20
-
   function allowance(address owner, address spender) external view override returns (uint256) {
-    revert();
+    return _allowances[owner][spender];
   }
 
   function transfer(address to, uint256 value) external override returns (bool) {
-    revert();
+    require(balanceOf[msg.sender] >= value, "Not enough balance");
+    if(value == 0) return true;
+
+    balanceOf[msg.sender] = balanceOf[msg.sender].sub(value);
+    balanceOf[to] = balanceOf[to].add(value);
+    
+    if (balanceOf[to] > 0) _addHolder(to);
+    if (balanceOf[msg.sender] == 0) _removeHolder(msg.sender);
+
+    return true;
   }
 
   function approve(address spender, uint256 value) external override returns (bool) {
-    revert();
+    _allowances[msg.sender][spender] = value;
+    return true;
   }
 
   function transferFrom(address from, address to, uint256 value) external override returns (bool) {
-    revert();
+    require(balanceOf[from] >= value, "Not enough balance");
+    require(_allowances[from][msg.sender] >= value, "Not enough allowance");
+    if(value == 0) return true;
+
+    balanceOf[from] = balanceOf[from].sub(value);
+    balanceOf[to] = balanceOf[to].add(value);
+    _allowances[from][msg.sender] = _allowances[from][msg.sender].sub(value);
+    
+    if (balanceOf[to] > 0) _addHolder(to);
+    if (balanceOf[from] == 0) _removeHolder(from);
+
+    return true;
   }
 
   // IMintableToken
-
   function mint() external payable override {
-    revert();
+    require(msg.value > 0, "Must send ETH to mint");
+
+    balanceOf[msg.sender] = balanceOf[msg.sender].add(msg.value);
+    totalSupply = totalSupply.add(msg.value);
+
+    _addHolder(msg.sender);
   }
 
   function burn(address payable dest) external override {
-    revert();
+    uint256 balance = balanceOf[msg.sender];
+    balanceOf[msg.sender] = 0;
+    totalSupply = totalSupply.sub(balance);
+
+    _removeHolder(msg.sender);
+
+    dest.transfer(balance);
   }
 
   // IDividends
-
   function getNumTokenHolders() external view override returns (uint256) {
     revert();
   }
