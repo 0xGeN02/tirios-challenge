@@ -84,6 +84,7 @@ contract Token is IERC20, IMintableToken, IDividends {
 
     balanceOf[from] = balanceOf[from].sub(value);
     balanceOf[to] = balanceOf[to].add(value);
+    // Decrease allowance
     _allowances[from][msg.sender] = _allowances[from][msg.sender].sub(value);
     
     if (balanceOf[to] > 0) _addHolder(to);
@@ -114,22 +115,38 @@ contract Token is IERC20, IMintableToken, IDividends {
 
   // IDividends
   function getNumTokenHolders() external view override returns (uint256) {
-    revert();
+    return _holders.length;
   }
 
   function getTokenHolder(uint256 index) external view override returns (address) {
-    revert();
+    if (index == 0 || index > _holders.length) return address(0);
+    return _holders[index - 1];
   }
 
   function recordDividend() external payable override {
-    revert();
+    require(msg.value > 0, "Must send ETH to record dividend");
+    require(_holders.length > 0, "No token holders");
+
+    // Distribute dividend to holders according to their share of total supply
+    for (uint256 i = 0; i < _holders.length; i++) {
+        address holder = _holders[i];
+        // first we multiply and then divide to avoid rounding to 0 for small balances
+        // 90 * 100 / 150 = 60
+        // 100 / 150 * 100 = 0 -> wrong!
+        uint256 share = msg.value.mul(balanceOf[holder]).div(totalSupply);
+        _withdrawableDividend[holder] = _withdrawableDividend[holder].add(share);
+    }
   }
 
   function getWithdrawableDividend(address payee) external view override returns (uint256) {
-    revert();
+    return _withdrawableDividend[payee];
   }
 
   function withdrawDividend(address payable dest) external override {
-    revert();
+    uint256 amount = _withdrawableDividend[msg.sender];
+    require(amount > 0, "No dividends to withdraw");
+
+    _withdrawableDividend[msg.sender] = 0;
+    dest.transfer(amount);
   }
 }
